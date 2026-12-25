@@ -1,0 +1,23 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Krabplay",
+  "version": "0.1.0",
+  "identifier": "local.krabplay.player",
+  "build": { "frontendDist": "../ui" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "title": "Krabplay",
+        "width": 1240,
+        "height": 780,
+        "minWidth": 900,
+        "minHeight": 560
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self' https://sdk.scdn.co; frame-src https://sdk.scdn.co; img-src 'self' cover: http://cover.localhost https://*.scdn.co https://*.spotifycdn.com; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost https://*.spotify.com wss://*.spotify.com https://*.scdn.co https://*.spotifycdn.com"
+    }
+  },
+  "bundle": { "active": false, "icon": ["icons/icon.ico"] }
+}

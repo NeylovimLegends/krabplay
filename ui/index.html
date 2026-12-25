@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Krabplay</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app" hidden>
+  <aside id="side">
+    <div class="brand">
+      <svg viewBox="0 0 48 44" aria-hidden="true"><g class="crab"><path d="M9 12V3.500a8.500 8.500 0 1 0 0 17 8.500 8.500 0 0 0 7.400-12.700zM39 12V3.500a8.500 8.500 0 1 1 0 17 8.500 8.500 0 0 1-7.400-12.700z"/><path d="M6 30c0-8 8-13 18-13s18 5 18 13-8 13-18 13S6 38 6 30z"/><path class="limb" d="M9 18l4 7M39 18l-4 7M20 19v-6M28 19v-6"/><circle cx="20" cy="11.500" r="3"/><circle cx="28" cy="11.500" r="3"/></g><g class="bars"><path d="M16 28v5"/><path d="M21.300 25v11"/><path d="M26.700 26.500v8"/><path d="M32 28v5"/></g></svg>
+      <b>Krabplay</b>
+    </div>
+    <h2>Spotify</h2>
+    <button id="connect" class="quiet">Подключить</button>
+    <div id="spotify-on">
+      <nav id="nav" aria-label="Spotify"></nav>
+      <div class="lists-head"><span>Плейлисты</span><button id="new-list" class="ic" aria-label="Новый плейлист в Spotify" title="Новый плейлист"></button></div>
+      <div id="playlists" class="lists"></div>
+    </div>
+    <h2>Мои файлы</h2>
+    <button id="add-music" class="quiet">Добавить папку</button>
+    <div id="local-on">
+      <nav id="local-nav" aria-label="Мои файлы"></nav>
+      <div class="lists-head"><span>Плейлисты</span><button id="new-mylist" class="ic" aria-label="Новый плейлист из моих файлов" title="Новый плейлист"></button></div>
+      <div id="mylists" class="lists"></div>
+    </div>
+    <div id="sound" class="sub" hidden>Чтобы Spotify играл прямо здесь, <button class="link">войди ещё раз</button></div>
+    <div id="scan" class="sub" role="status"></div>
+  </aside>
+  <div id="main">
+    <div id="top">
+      <button id="back" class="ic" aria-label="Назад" title="Назад"></button>
+      <button id="forward" class="ic" aria-label="Вперёд" title="Вперёд"></button>
+      <div class="search"><input id="find" type="search" aria-label="Поиск" autocomplete="off" spellcheck="false"></div>
+      <button id="me" aria-label="Профиль и настройки" title="Профиль и настройки"></button>
+    </div>
+    <main id="view" tabindex="-1"></main>
+  </div>
+  <aside id="queue"><div id="stage"></div><div class="tabs"><button id="tab-next" aria-pressed="true">Дальше</button><button id="tab-words" aria-pressed="false">Текст</button></div><div id="queue-list"></div><div id="lyrics" hidden></div></aside>
+  <footer id="deck">
+    <div id="now"></div>
+    <div id="center">
+      <div id="controls"></div>
+      <div id="bar"><span id="from"></span><input id="seek" class="range" type="range" min="0" max="1" value="0" step="1" aria-label="Перемотка"><span id="to"></span></div>
+    </div>
+    <div id="extra"></div>
+  </footer>
+</div>
+<section id="login" hidden></section>
+<div id="menu" popover></div>
+<dialog id="ask"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

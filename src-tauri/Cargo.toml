@@ -1,0 +1,33 @@
+[package]
+name = "krabplay"
+version = "0.1.0"
+edition = "2021"
+description = "Desktop music player for your own files and Spotify"
+license = "MIT"
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+tauri = { version = "2", features = ["custom-protocol"] }
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+tokio = { version = "1", features = ["net", "io-util", "time", "sync"] }
+keyring = { version = "3", features = ["windows-native"] }
+base64 = "0.22"
+sha2 = "0.10"
+rand = "0.8"
+url = "2"
+open = "5"
+rodio = { version = "0.21", default-features = false, features = ["playback", "symphonia-all"] }
+lofty = "0.22"
+rusqlite = { version = "0.32", features = ["bundled"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+walkdir = "2"
+encoding_rs = "0.8"
+rfd = "0.15"
+
+[profile.release]
+strip = true
