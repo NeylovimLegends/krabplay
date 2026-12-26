@@ -1,3 +1,7 @@
+import { lang, say, translate, translatePage } from './i18n.js';
+
+translatePage();
+
 // Outside Tauri (a plain browser) the UI runs on invented demo data.
 const demo = window.__TAURI__ ? null : await import('./demo.js');
 const { invoke } = window.__TAURI__?.core ?? demo;
@@ -58,9 +62,9 @@ const time = (ms) => {
   const s = Math.floor((ms || 0) / 1000);
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 };
-const plural = new Intl.PluralRules('ru');
-const songs = (n) => `${n} ${{ one: 'трек', few: 'трека' }[plural.select(n)] || 'треков'}`;
-const relative = new Intl.RelativeTimeFormat('ru', { numeric: 'auto', style: 'short' });
+const plural = new Intl.PluralRules(lang);
+const songs = (n) => `${n} ${{ one: say('трек'), few: say('трека') }[plural.select(n)] || say('треков')}`;
+const relative = new Intl.RelativeTimeFormat(lang, { numeric: 'auto', style: 'short' });
 function ago(date) {
   const days = Math.round((new Date(date) - Date.now()) / 864e5);
   if (Number.isNaN(days)) return '';
@@ -77,16 +81,16 @@ function toast(text) {
   toastTimer = setTimeout(() => $('#toast').classList.remove('show'), 4500);
 }
 function explain(e) {
-  if (e?.status === 429) return 'Spotify просит притормозить. Подожди немного и попробуй снова';
-  if (e?.status === 403) return 'Spotify сейчас не разрешает это действие';
-  return e?.message || String(e);
+  if (e?.status === 429) return say('Spotify просит притормозить. Подожди немного и попробуй снова');
+  if (e?.status === 403) return say('Spotify сейчас не разрешает это действие');
+  return translate(e?.message || String(e));
 }
 function report(e) {
   if (e?.status === 401) {
     signedIn = false;
     drawSide();
-    if (source === 'local') return toast('Вход в Spotify устарел. Войди ещё раз');
-    return showLogin('Вход устарел. Войди ещё раз');
+    if (source === 'local') return toast(say('Вход в Spotify устарел. Войди ещё раз'));
+    return showLogin(say('Вход устарел. Войди ещё раз'));
   }
   toast(explain(e));
 }
@@ -152,7 +156,7 @@ async function recover(state) {
     if (tries > 2) {
       tries = 0;
       pause = 20000; // then start over, more slowly
-      toast('Звук не доходит: связь с серверами Spotify обрывается. Krabplay продолжит, как только она вернётся');
+      toast(say('Звук не доходит: связь с серверами Spotify обрывается. Krabplay продолжит, как только она вернётся'));
       return;
     }
     if (tries === 2) {
@@ -208,7 +212,7 @@ async function command(method, path, body = null) {
     try {
       const { devices } = await get('/me/player/devices');
       const device = devices.find((d) => d.id === target()) || devices.find((d) => d.is_active && !isGhost(d)) || devices.find((d) => !d.is_restricted && !isGhost(d));
-      if (!device) return toast('Плеер ещё подключается. Попробуй через пару секунд');
+      if (!device) return toast(say('Плеер ещё подключается. Попробуй через пару секунд'));
       const url = path + (path.includes('?') ? '&' : '?') + 'device_id=' + encodeURIComponent(device.id);
       await invoke('api', { method, path: url, body });
     } catch (e2) {
@@ -254,14 +258,14 @@ const pastDevices = () => JSON.parse(localStorage.getItem('devices') || '[]');
 async function playerReady() {
   if (target()) return true;
   if (!$('#sound').hidden) {
-    toast('Чтобы Spotify играл прямо здесь, войди ещё раз');
+    toast(say('Чтобы Spotify играл прямо здесь, войди ещё раз'));
     return false;
   }
-  toast('Подключаю плеер Spotify…');
+  toast(say('Подключаю плеер Spotify…'));
   if (!sdk) startSdk();
   for (let i = 0; i < 50 && !target(); i++) await new Promise((done) => setTimeout(done, 500));
   if (target()) return true;
-  toast('Плеер Spotify не подключился: связь обрывается. Krabplay пробует дальше, нажми play чуть позже');
+  toast(say('Плеер Spotify не подключился: связь обрывается. Krabplay пробует дальше, нажми play чуть позже'));
   return false;
 }
 const playsHere = () => sdk && ownDevice && player?.device?.id === ownDevice;
@@ -285,7 +289,7 @@ async function startSdk(attempt = 1) {
   const script = h('script', { src: 'https://sdk.scdn.co/spotify-player.js' });
   script.onerror = () => {
     script.remove();
-    if (attempt === 4) toast('Плеер Spotify не загружается: связь обрывается. Krabplay пробует дальше');
+    if (attempt === 4) toast(say('Плеер Spotify не загружается: связь обрывается. Krabplay пробует дальше'));
     setTimeout(startSdk, Math.min(30000, 4000 * attempt), attempt + 1);
   };
   document.head.append(script);
@@ -310,9 +314,14 @@ function createSdk() {
   });
   sdk.addListener('not_ready', () => { ownDevice = null; refresh(); });
   sdk.addListener('player_state_changed', () => schedule(300));
-  sdk.addListener('initialization_error', () => toast('На этом компьютере Spotify не может играть внутри Krabplay'));
-  sdk.addListener('authentication_error', () => { $('#sound').hidden = false; });
-  sdk.addListener('account_error', () => toast('Для звука внутри Krabplay нужен Spotify Premium'));
+  sdk.addListener('initialization_error', () => toast(say('На этом компьютере Spotify не может играть внутри Krabplay')));
+  // Also fires when the connection drops, so ask before sending anyone to sign in.
+  // If the sign-in is fine, the watch below reconnects.
+  sdk.addListener('authentication_error', async () => {
+    const refused = await invoke('playback_token').then(() => false, (e) => [401, 403].includes(e?.status));
+    if (refused) $('#sound').hidden = false;
+  });
+  sdk.addListener('account_error', () => toast(say('Для звука внутри Krabplay нужен Spotify Premium')));
   sdk.addListener('playback_error', () => schedule(500)); // checkProgress retries and explains
   const mine = sdk;
   mine.connect();
@@ -379,42 +388,42 @@ function drawDeck() {
   $('#now').replaceChildren(
     art((item?.album || item?.show)?.images),
     h('div', {},
-      h('div', { class: 'cut' }, item?.name || 'Ничего не играет'),
-      h('div', { class: 'sub cut' }, waiting ? 'Загружаю…' : item ? (item.artists ? artistLinks(item) : item.show?.name || '') : 'Выбери альбом или трек')),
+      h('div', { class: 'cut' }, item?.name || say('Ничего не играет')),
+      h('div', { class: 'sub cut' }, waiting ? say('Загружаю…') : item ? (item.artists ? artistLinks(item) : item.show?.name || '') : say('Выбери альбом или трек'))),
   );
   markPlaying();
   checkLiked(item);
   const shuffle = !!player?.shuffle_state;
   const repeat = player?.repeat_state || 'off';
   const nextRepeat = { off: 'context', context: 'track', track: 'off' }[repeat];
-  const repeatLabel = { off: 'Повтор выключен', context: 'Повтор всего', track: 'Повтор трека' }[repeat];
+  const repeatLabel = { off: say('Повтор выключен'), context: say('Повтор всего'), track: say('Повтор трека') }[repeat];
   $('#controls').replaceChildren(
-    ic('shuffle', 'Перемешать', () => act('shuffle', !shuffle), shuffle ? 'on' : '', String(shuffle)),
-    ic('prev', 'Предыдущий', () => act('previous')),
-    ic(player?.is_playing ? 'pause' : 'play', player?.is_playing ? 'Пауза' : 'Играть', toggle, 'play'),
-    ic('next', 'Следующий', () => act('next')),
+    ic('shuffle', say('Перемешать'), () => act('shuffle', !shuffle), shuffle ? 'on' : '', String(shuffle)),
+    ic('prev', say('Предыдущий'), () => act('previous')),
+    ic(player?.is_playing ? 'pause' : 'play', player?.is_playing ? say('Пауза') : say('Играть'), toggle, 'play'),
+    ic('next', say('Следующий'), () => act('next')),
     ic('repeat', repeatLabel, () => act('repeat', nextRepeat), repeat === 'off' ? '' : 'on'),
   );
   const device = player?.device;
   const vol = h('input', {
     class: 'range', 'data-key': 'volume', type: 'range', min: 0, max: 100, value: device?.volume_percent ?? 50,
-    'aria-label': 'Громкость', disabled: !device || device.supports_volume === false,
+    'aria-label': say('Громкость'), disabled: !device || device.supports_volume === false,
     oninput: (e) => fill(e.target),
     onchange: (e) => act('volume', Number(e.target.value)),
   });
   fill(vol);
   $('#extra').replaceChildren(
     likeButton(),
-    source === 'local' ? '' : ic('device', device ? `Играет на: ${device.name}` : 'Выбрать устройство', () => go('devices')),
+    source === 'local' ? '' : ic('device', device ? say`Играет на: ${device.name}` : say('Выбрать устройство'), () => go('devices')),
     icon('volume'), vol,
   );
   if (item?.uri !== shownUri || !$('#stage').firstChild) {
     shownUri = item?.uri;
     $('#stage').replaceChildren(
       art((item?.album || item?.show)?.images, true),
-      h('div', { class: 'title' }, item?.name || 'Ничего не играет'),
-      h('div', { class: 'sub' }, item ? (item.artists ? artistLinks(item) : item.show?.name || '') : 'Выбери альбом или трек'),
-      item?.album?.name ? h('div', { class: 'sub' }, 'Альбом: ', albumLink(item)) : '');
+      h('div', { class: 'title' }, item?.name || say('Ничего не играет')),
+      h('div', { class: 'sub' }, item ? (item.artists ? artistLinks(item) : item.show?.name || '') : say('Выбери альбом или трек')),
+      item?.album?.name ? h('div', { class: 'sub' }, say('Альбом: '), albumLink(item)) : '');
     $('#stage').getAnimations().forEach((a) => a.cancel());
     $('#stage').animate({ opacity: [0, 1] }, { duration: 200, easing: 'ease-out' });
     $('#now').getAnimations().forEach((a) => a.cancel());
@@ -443,9 +452,9 @@ async function drawQueue() {
     list = source === 'local' ? player?.next || [] : (await get('/me/player/queue'))?.queue || [];
   } catch { /* the queue is optional, polling reports real problems */ }
   $('#queue-list').replaceChildren(...(list.length
-    ? list.slice(0, 20).map((t, i) => h('button', { class: 'q', title: 'Включить', onclick: () => jump(t, i) }, art((t.album || t.show)?.images),
+    ? list.slice(0, 20).map((t, i) => h('button', { class: 'q', title: say('Включить'), onclick: () => jump(t, i) }, art((t.album || t.show)?.images),
         h('div', { class: 'cut' }, t.name, h('div', { class: 'sub cut' }, names(t.artists)))))
-    : [h('p', { class: 'sub' }, 'Здесь появятся следующие треки')]));
+    : [h('p', { class: 'sub' }, say('Здесь появятся следующие треки'))]));
 }
 
 function jump(track, index) {
@@ -457,13 +466,13 @@ function jump(track, index) {
 
 // ---------- pieces ----------
 const outside = (item) => item?.external_urls?.spotify &&
-  h('button', { class: 'btn alt', onclick: () => invoke('open_link', { url: item.external_urls.spotify }).catch(report) }, 'Открыть в Spotify');
+  h('button', { class: 'btn alt', onclick: () => invoke('open_link', { url: item.external_urls.spotify }).catch(report) }, say('Открыть в Spotify'));
 
 const card = (item, sub, onclick) =>
   h('button', { class: 'card', onclick }, art(item.images, true), h('div', { class: 'cut name' }, item.name), h('div', { class: 'sub cut' }, sub));
 const albumCard = (a) => card(a, names(a.artists), () => go('album', a.id));
-const artistCard = (a) => card(a, 'Артист', () => go('artist', a.id));
-const playlistCard = (p) => card(p, p.owner?.display_name || 'Плейлист', () => go('playlist', p.id));
+const artistCard = (a) => card(a, say('Артист'), () => go('artist', a.id));
+const playlistCard = (p) => card(p, p.owner?.display_name || say('Плейлист'), () => go('playlist', p.id));
 
 /** `start(index)` returns the body for /me/player/play. The row plays; links and the menu inside it do not. */
 function trackRow(track, index, start, album, options) {
@@ -474,13 +483,13 @@ function trackRow(track, index, start, album, options) {
     if (player?.item?.uri === track.uri) toggle();
     else play(start(index));
   } },
-    h('button', { class: 'num', 'aria-label': `Играть: ${track.name}` }, h('span', {}, String(index + 1)), icon('bars'), icon('play'), icon('pause')),
+    h('button', { class: 'num', 'aria-label': say`Играть: ${track.name}` }, h('span', {}, String(index + 1)), icon('bars'), icon('play'), icon('pause')),
     art(full.album?.images),
     h('div', { class: 'cut' }, h('span', { class: 'name' }, track.name), h('div', { class: 'sub cut' }, artistLinks(track))),
     h('div', { class: 'sub cut' }, track.note || albumLink(full)),
     track.when && h('span', { class: 'sub cut' }, track.when),
     h('span', { class: 'time' }, time(track.duration_ms)),
-    h('button', { class: 'more', 'aria-label': `Действия: ${track.name}`, title: 'Действия', onclick: more }, icon('dots')));
+    h('button', { class: 'more', 'aria-label': say`Действия: ${track.name}`, title: say('Действия'), onclick: more }, icon('dots')));
   if (player?.item?.uri === track.uri) row.classList.add('on');
   return row;
 }
@@ -489,14 +498,14 @@ const trackList = (tracks) => {
   return h('div', {}, tracks.map((t, i) => trackRow(t, i, start)));
 };
 /** Column names for a track table. */
-const columns = (third = 'Альбом', dated = false) => h('div', { class: dated ? 'cols dated' : 'cols' },
-  h('span', { class: 'num' }, '№'), h('span'), h('span', {}, 'Название'), h('span', {}, third), dated && h('span', {}, 'Добавлен'), h('span', { class: 'time' }, 'Время'), h('span'));
+const columns = (third = say('Альбом'), dated = false) => h('div', { class: dated ? 'cols dated' : 'cols' },
+  h('span', { class: 'num' }, lang === 'en' ? '#' : '№'), h('span'), h('span', {}, say('Название')), h('span', {}, third), dated && h('span', {}, say('Добавлен')), h('span', { class: 'time' }, say('Время')), h('span'));
 /** A row of covers with arrows. */
 function shelf(title, cards) {
   const row = h('div', { class: 'shelf' }, cards);
   const move = (side) => row.scrollBy({ left: side * row.clientWidth * 0.8, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   return h('section', { class: 'block' },
-    h('div', { class: 'shelf-head' }, h('h2', {}, title), ic('back', 'Листать назад', () => move(-1)), ic('forward', 'Листать вперёд', () => move(1))), row);
+    h('div', { class: 'shelf-head' }, h('h2', {}, title), ic('back', say('Листать назад'), () => move(-1)), ic('forward', say('Листать вперёд'), () => move(1))), row);
 }
 const block = (title, body) => h('section', { class: 'block' }, h('h2', {}, title), body);
 const empty = (text) => h('p', { class: 'empty' }, text);
@@ -506,7 +515,7 @@ const uniq = (list) => [...new Map(list.filter(Boolean).map((t) => [t.uri, t])).
 function pager(path, add) {
   let offset = 0;
   let total = 0;
-  const more = h('button', { class: 'btn alt', style: 'margin-top:20px', onclick: () => load().catch(report) }, 'Показать ещё');
+  const more = h('button', { class: 'btn alt', style: 'margin-top:20px', onclick: () => load().catch(report) }, say('Показать ещё'));
   async function load() {
     more.disabled = true;
     try {
@@ -525,7 +534,7 @@ function pager(path, add) {
 }
 
 /** With `ctx`, the button becomes pause while that playlist or album plays. */
-const playButton = (onclick, ctx) => h('button', { class: 'btn big', 'data-ctx': ctx, onclick: () => (ctx && context() === ctx ? toggle() : onclick()) }, icon('play'), 'Слушать');
+const playButton = (onclick, ctx) => h('button', { class: 'btn big', 'data-ctx': ctx, onclick: () => (ctx && context() === ctx ? toggle() : onclick()) }, icon('play'), say('Слушать'));
 function band(title, sub, images, ...actions) {
   const sleeve = h('div', { class: 'sleeve-art' });
   sleeve.innerHTML = RECORD;
@@ -553,19 +562,19 @@ const pages = {
     const now = (list, i) => play({ uris: list.slice(i).map((t) => t.uri) });
     const songCards = (list) => list.map((t, i) => card({ name: t.name, images: t.album?.images }, names(t.artists), () => now(list, i)));
     return [
-      top.length ? band('Топ месяца', `${songs(top.length)}, которые ты слушал чаще всего`, top[0].album?.images, playButton(() => now(top, 0))) : h('h1', {}, 'Главная'),
-      played.length && shelf('Недавно играло', songCards(played)),
-      top.length && block('Твой топ', h('div', { class: 'duo' }, trackList(top))),
-      albums.length && shelf('Сохранённые альбомы', albums.map((a) => albumCard(a.album))),
-      artists.length && shelf('Любимые артисты', artists.map(artistCard)),
-      !done.some((d) => d.value?.items?.length) && empty('Пока пусто. Послушай что-нибудь или найди музыку через поиск.'),
+      top.length ? band(say('Топ месяца'), say`${songs(top.length)}, которые ты слушал чаще всего`, top[0].album?.images, playButton(() => now(top, 0))) : h('h1', {}, say('Главная')),
+      played.length && shelf(say('Недавно играло'), songCards(played)),
+      top.length && block(say('Твой топ'), h('div', { class: 'duo' }, trackList(top))),
+      albums.length && shelf(say('Сохранённые альбомы'), albums.map((a) => albumCard(a.album))),
+      artists.length && shelf(say('Любимые артисты'), artists.map(artistCard)),
+      !done.some((d) => d.value?.items?.length) && empty(say('Пока пусто. Послушай что-нибудь или найди музыку через поиск.')),
     ];
   },
   async albums() {
     const grid = h('div', { class: 'grid', style: 'margin-top:24px' });
     const p = pager('/me/albums', (items) => grid.append(...items.map((i) => albumCard(i.album))));
     const count = await p.load();
-    return [h('h1', {}, 'Мои альбомы'), count ? grid : empty('Здесь появятся альбомы, которые ты сохранишь в Spotify.'), p.more];
+    return [h('h1', {}, say('Мои альбомы')), count ? grid : empty(say('Здесь появятся альбомы, которые ты сохранишь в Spotify.')), p.more];
   },
   async tracks() {
     const all = [];
@@ -578,8 +587,8 @@ const pages = {
       }
     });
     await p.load();
-    if (!all.length) return [h('h1', {}, 'Любимые треки'), empty('Любимых треков пока нет.')];
-    return [band('Любимые треки', songs(p.total()), all[0].album?.images, playButton(() => play(start(0)))), columns('Альбом', true), list, p.more];
+    if (!all.length) return [h('h1', {}, say('Любимые треки')), empty(say('Любимых треков пока нет.'))];
+    return [band(say('Любимые треки'), songs(p.total()), all[0].album?.images, playButton(() => play(start(0)))), columns(say('Альбом'), true), list, p.more];
   },
   async album(id) {
     const album = await get(`/albums/${id}`);
@@ -597,7 +606,7 @@ const pages = {
     const add = (t, when) => {
       t.when = when || ' ';
       const row = trackRow(t, count++, () => ({ context_uri: playlist.uri, offset: { uri: t.uri } }), undefined, { remove: mine && (async () => {
-        if (await change(() => send('DELETE', `/playlists/${id}/items`, { items: [{ uri: t.uri }] }), `Убрано из «${playlist.name}»`)) row.remove();
+        if (await change(() => send('DELETE', `/playlists/${id}/items`, { items: [{ uri: t.uri }] }), say`Убрано из «${playlist.name}»`)) row.remove();
       }) });
       list.append(row);
     };
@@ -611,91 +620,92 @@ const pages = {
     } catch (e) {
       if (e?.status !== 403 && e?.status !== 404) throw e;
       p.more.hidden = true;
-      note = empty('Spotify не показывает приложениям треки этого плейлиста. Кнопка «Слушать» может его включить.');
+      note = empty(say('Spotify не показывает приложениям треки этого плейлиста. Кнопка «Слушать» может его включить.'));
     }
-    const sub = [playlist.owner?.display_name, p.total() ? songs(p.total()) : !note && 'пока пусто'].filter(Boolean).join(', ');
+    const sub = [playlist.owner?.display_name, p.total() ? songs(p.total()) : !note && say('пока пусто')].filter(Boolean).join(', ');
     const top = header(playlist, sub, true);
     if (mine) {
       top.querySelector('.actions').append(h('button', { class: 'btn alt', onclick: async () => {
-        const name = await ask('Название плейлиста', { value: playlist.name, ok: 'Сохранить' });
+        const name = await ask(say('Название плейлиста'), { value: playlist.name, ok: say('Сохранить') });
         if (name && await change(() => send('PUT', `/playlists/${id}`, { name }))) {
           await drawPlaylists();
           top.querySelector('h1').textContent = name;
         }
-      } }, 'Переименовать'));
+      } }, say('Переименовать')));
       if (playlist.owner?.id === me.id) top.querySelector('.actions').append(h('button', { class: 'btn alt', onclick: async () => {
-        if (!(await ask(`Удалить «${playlist.name}»?`, { text: 'Плейлист пропадёт из твоего Spotify на всех устройствах.', ok: 'Удалить' }))) return;
-        if (!(await change(() => send('DELETE', `/me/library?uris=${encodeURIComponent(playlist.uri)}`), `«${playlist.name}» удалён`))) return;
+        if (!(await ask(say`Удалить «${playlist.name}»?`, { text: say('Плейлист пропадёт из твоего Spotify на всех устройствах.'), ok: say('Удалить') }))) return;
+        if (!(await change(() => send('DELETE', `/me/library?uris=${encodeURIComponent(playlist.uri)}`), say`«${playlist.name}» удалён`))) return;
         await drawPlaylists();
         go('home');
-      } }, 'Удалить'));
+      } }, say('Удалить')));
     }
-    return [top, !note && columns('Альбом', true), note || list, p.more, mine && !note && picker(
+    return [top, !note && columns(say('Альбом'), true), note || list, p.more, mine && !note && picker(
       async (q) => (q ? (await get(`/search?type=track&limit=10&q=${encodeURIComponent(q)}`)).tracks.items : []),
       async (t) => {
         if (!(await addTo(playlist, t))) return false;
-        if (p.more.hidden) add({ ...t }, 'сегодня');
+        if (p.more.hidden) add({ ...t }, say('сегодня'));
         return true;
       })];
   },
   async artist(id) {
     const [artist, albums] = await Promise.all([get(`/artists/${id}`), get(`/artists/${id}/albums?limit=10`)]);
-    return [header(artist, 'Артист', true), block('Альбомы и синглы', h('div', { class: 'grid' }, albums.items.map(albumCard)))];
+    return [header(artist, say('Артист'), true), block(say('Альбомы и синглы'), h('div', { class: 'grid' }, albums.items.map(albumCard)))];
   },
   async search(q) {
-    if (!q) return [h('h1', {}, 'Поиск'), empty('Напиши наверху трек, альбом или артиста.')];
+    if (!q) return [h('h1', {}, say('Поиск')), empty(say('Напиши наверху трек, альбом или артиста.'))];
     const r = await get(`/search?type=track,album,artist,playlist&limit=10&q=${encodeURIComponent(q)}`);
     const list = (k) => (r[k]?.items || []).filter(Boolean);
     const found = [
-      list('tracks').length && block('Треки', h('div', { class: 'duo' }, trackList(list('tracks')))),
-      list('artists').length && shelf('Артисты', list('artists').map(artistCard)),
-      list('albums').length && shelf('Альбомы', list('albums').map(albumCard)),
-      list('playlists').length && shelf('Плейлисты', list('playlists').map(playlistCard)),
+      list('tracks').length && block(say('Треки'), h('div', { class: 'duo' }, trackList(list('tracks')))),
+      list('artists').length && shelf(say('Артисты'), list('artists').map(artistCard)),
+      list('albums').length && shelf(say('Альбомы'), list('albums').map(albumCard)),
+      list('playlists').length && shelf(say('Плейлисты'), list('playlists').map(playlistCard)),
     ].filter(Boolean);
-    return [h('h1', {}, q), ...(found.length ? found : [empty('Ничего не нашлось. Попробуй написать иначе.')])];
+    return [h('h1', {}, q), ...(found.length ? found : [empty(say('Ничего не нашлось. Попробуй написать иначе.'))])];
   },
   async profile(period = 'short_term') {
     me ??= await get('/me');
     const [artists, top] = await Promise.all(['artists', 'tracks'].map((kind) => get(`/me/top/${kind}?limit=20&time_range=${period}`)));
     return [
-      band(me.display_name || 'Мой профиль', `${myLists.filter((l) => l.owner?.id === me.id).length} своих плейлистов`, me.images, outside(me)),
-      h('div', { class: 'choices' }, [['short_term', 'Месяц'], ['medium_term', 'Полгода'], ['long_term', 'Год']].map(([value, label]) =>
+      band(me.display_name || say('Мой профиль'), say`${myLists.filter((l) => l.owner?.id === me.id).length} своих плейлистов`, me.images, outside(me)),
+      h('div', { class: 'choices' }, [['short_term', say('Месяц')], ['medium_term', say('Полгода')], ['long_term', say('Год')]].map(([value, label]) =>
         h('button', { class: 'btn alt', 'aria-pressed': String(value === period), onclick: () => go('profile', value, true) }, label))),
-      artists.items.length && shelf('Чаще всего слушаешь', artists.items.map(artistCard)),
-      top.items.length ? block('Любимое за это время', h('div', { class: 'duo' }, trackList(top.items))) : empty('За это время Spotify ещё ничего не посчитал.'),
+      artists.items.length && shelf(say('Чаще всего слушаешь'), artists.items.map(artistCard)),
+      top.items.length ? block(say('Любимое за это время'), h('div', { class: 'duo' }, trackList(top.items))) : empty(say('За это время Spotify ещё ничего не посчитал.')),
     ];
   },
   async settings() {
-    const keys = [['Пробел', 'Играть или пауза'], ['Ctrl + F', 'Поиск'], ['Ctrl + → и ←', 'Следующий и предыдущий трек'], ['Alt + ← и →', 'Назад и вперёд по страницам'], ['Правая кнопка мыши', 'Действия с треком']];
-    return [h('h1', {}, 'Настройки'),
-      block('Вид', h('div', {},
-        choice('Тема', 'Как в Windows, или всегда одна', 'theme', 'auto', [['auto', 'Как в Windows'], ['light', 'Светлая'], ['dark', 'Тёмная']]),
-        choice('Панель справа', 'Обложка, очередь и текст', 'panel', 'on', [['on', 'Показывать'], ['off', 'Скрыть']]),
-        choice('Первая страница', 'Что открывать при запуске', 'start', 'auto', [['auto', 'Сам решай'], ['home', 'Spotify'], ['feed', 'Мои файлы']]))),
-      block('Воспроизведение моих файлов', choice('Когда очередь закончилась', 'Krabplay может подобрать похожее или остановиться', 'autoplay', 'on',
-        [['on', 'Играть похожее'], ['off', 'Остановиться']], (v) => local('autoplay', v === 'on'))),
-      block('Папки с музыкой', h('div', {}, foldersList(), h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: addFolder }, 'Добавить папку')))),
-      block('Spotify', h('div', { class: 'setting' }, h('div', {}, signedIn ? `Подключён${me?.display_name ? `: ${me.display_name}` : ''}` : 'Не подключён',
-        h('div', { class: 'sub' }, 'Данные входа хранит Windows, пароль Krabplay не видит')),
-        h('div', { class: 'choices' }, h('button', { class: 'btn alt', onclick: () => showLogin() }, signedIn ? 'Войти заново' : 'Подключить'),
-          signedIn && h('button', { class: 'btn alt', onclick: () => go('devices') }, 'Где играть'),
-          signedIn && h('button', { class: 'btn alt', onclick: logout }, 'Выйти')))),
-      block('Клавиши', h('dl', { class: 'keys' }, keys.flatMap(([k, what]) => [h('dt', {}, k), h('dd', {}, what)]))),
-      h('p', { class: 'empty' }, 'Krabplay не связан со Spotify AB. История прослушивания твоих файлов хранится только на этом компьютере.')];
+    const keys = [[say('Пробел'), say('Играть или пауза')], ['Ctrl + F', say('Поиск')], [say('Ctrl + → и ←'), say('Следующий и предыдущий трек')], [say('Alt + ← и →'), say('Назад и вперёд по страницам')], [say('Правая кнопка мыши'), say('Действия с треком')]];
+    return [h('h1', {}, say('Настройки')),
+      block(say('Вид'), h('div', {},
+        choice(say('Язык'), say('Krabplay откроется заново на выбранном языке'), 'lang', 'auto', [['auto', say('Как в Windows')], ['ru', 'Русский'], ['en', 'English']], () => location.reload()),
+        choice(say('Тема'), say('Как в Windows, или всегда одна'), 'theme', 'auto', [['auto', say('Как в Windows')], ['light', say('Светлая')], ['dark', say('Тёмная')]]),
+        choice(say('Панель справа'), say('Обложка, очередь и текст'), 'panel', 'on', [['on', say('Показывать')], ['off', say('Скрыть')]]),
+        choice(say('Первая страница'), say('Что открывать при запуске'), 'start', 'auto', [['auto', say('Сам решай')], ['home', 'Spotify'], ['feed', say('Мои файлы')]]))),
+      block(say('Воспроизведение моих файлов'), choice(say('Когда очередь закончилась'), say('Krabplay может подобрать похожее или остановиться'), 'autoplay', 'on',
+        [['on', say('Играть похожее')], ['off', say('Остановиться')]], (v) => local('autoplay', v === 'on'))),
+      block(say('Папки с музыкой'), h('div', {}, foldersList(), h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: addFolder }, say('Добавить папку'))))),
+      block('Spotify', h('div', { class: 'setting' }, h('div', {}, signedIn ? say`Подключён${me?.display_name ? `: ${me.display_name}` : ''}` : say('Не подключён'),
+        h('div', { class: 'sub' }, say('Данные входа хранит Windows, пароль Krabplay не видит'))),
+        h('div', { class: 'choices' }, h('button', { class: 'btn alt', onclick: () => showLogin() }, signedIn ? say('Войти заново') : say('Подключить')),
+          signedIn && h('button', { class: 'btn alt', onclick: () => go('devices') }, say('Где играть')),
+          signedIn && h('button', { class: 'btn alt', onclick: logout }, say('Выйти'))))),
+      block(say('Клавиши'), h('dl', { class: 'keys' }, keys.flatMap(([k, what]) => [h('dt', {}, k), h('dd', {}, what)]))),
+      h('p', { class: 'empty' }, say('Krabplay не связан со Spotify AB. История прослушивания твоих файлов хранится только на этом компьютере.'))];
   },
   async devices() {
     const { devices } = await get('/me/player/devices');
     const list = devices.filter((d) => d.id && !d.is_restricted);
-    return [h('h1', {}, 'Где играть'),
-      h('p', { class: 'empty' }, 'Krabplay играет сам. Можно выбрать и другое устройство, на котором открыт Spotify.'),
+    return [h('h1', {}, say('Где играть')),
+      h('p', { class: 'empty' }, say('Krabplay играет сам. Можно выбрать и другое устройство, на котором открыт Spotify.')),
       h('div', { class: 'actions' },
         list.map((d) => h('button', { class: d.is_active ? 'btn' : 'btn alt', onclick: async () => {
           chosenDevice = d.id === ownDevice ? null : d.id;
           sdk?.activateElement();
           await command('PUT', '/me/player', { device_ids: [d.id] });
           setTimeout(() => route.page === 'devices' && go('devices'), 900);
-        } }, (d.id === ownDevice ? 'Этот компьютер, Krabplay' : d.name) + (d.is_active ? ', сейчас' : ''))),
-        h('button', { class: 'btn alt', onclick: () => go('devices') }, 'Обновить список'))];
+        } }, (d.id === ownDevice ? say('Этот компьютер, Krabplay') : d.name) + (d.is_active ? say(', сейчас') : ''))),
+        h('button', { class: 'btn alt', onclick: () => go('devices') }, say('Обновить список')))];
   },
 };
 
@@ -728,13 +738,13 @@ function menu(e, items) {
   box.firstChild?.focus();
 }
 /** Asks for a name, or for a plain yes when `value` is not given. Resolves to null on cancel. */
-function ask(title, { value, text, ok = 'Готово' } = {}) {
+function ask(title, { value, text, ok = say('Готово') } = {}) {
   const box = $('#ask');
   const input = value !== undefined && h('input', { type: 'text', value, maxlength: 100, required: true, 'aria-label': title });
   return new Promise((done) => {
     box.replaceChildren(h('form', { method: 'dialog' }, h('h2', {}, title), text && h('p', { class: 'sub' }, text),
       input && h('div', { class: 'search' }, input),
-      h('div', { class: 'actions' }, h('button', { class: 'btn', value: 'ok' }, ok), h('button', { class: 'btn alt', value: '', formnovalidate: true }, 'Отмена'))));
+      h('div', { class: 'actions' }, h('button', { class: 'btn', value: 'ok' }, ok), h('button', { class: 'btn alt', value: '', formnovalidate: true }, say('Отмена')))));
     box.returnValue = '';
     box.onclose = () => done(box.returnValue === 'ok' ? (input ? input.value.trim() : true) : null);
     box.showModal();
@@ -753,7 +763,7 @@ const liked = new Map(); // Spotify track uri -> liked, as far as we have asked
 async function change(action, done) {
   try {
     if (!(await invoke('can_edit'))) {
-      if (await ask('Нужно новое разрешение', { text: 'Чтобы Krabplay мог менять плейлисты и лайки, войди в Spotify ещё раз.', ok: 'Войти' })) showLogin();
+      if (await ask(say('Нужно новое разрешение'), { text: say('Чтобы Krabplay мог менять плейлисты и лайки, войди в Spotify ещё раз.'), ok: say('Войти') })) showLogin();
       return false;
     }
     await action();
@@ -765,7 +775,7 @@ async function change(action, done) {
   }
 }
 async function newPlaylist(isLocal, track) {
-  const name = await ask('Новый плейлист', { value: isLocal ? 'Моя подборка' : 'Мой плейлист', ok: 'Создать' });
+  const name = await ask(say('Новый плейлист'), { value: isLocal ? say('Моя подборка') : say('Мой плейлист'), ok: say('Создать') });
   if (!name) return;
   if (isLocal) {
     try {
@@ -789,11 +799,11 @@ async function newPlaylist(isLocal, track) {
   go('playlist', made.id);
 }
 async function addTo(list, track) {
-  if (!track.local) return change(() => send('POST', `/playlists/${list.id}/items`, { uris: [track.uri] }), `Добавлено в «${list.name}»`);
+  if (!track.local) return change(() => send('POST', `/playlists/${list.id}/items`, { uris: [track.uri] }), say`Добавлено в «${list.name}»`);
   try {
     const added = await invoke('local_playlist_add', { id: list.id, track: track.id });
     await loadLibrary();
-    toast(added ? `Добавлено в «${list.name}»` : `Этот трек уже есть в «${list.name}»`);
+    toast(added ? say`Добавлено в «${list.name}»` : say`Этот трек уже есть в «${list.name}»`);
     return added;
   } catch (e) {
     report(e);
@@ -811,7 +821,7 @@ async function setLiked(track, on) {
   } else if (await change(() => send(on ? 'PUT' : 'DELETE', `/me/library?uris=${encodeURIComponent(track.uri)}`))) {
     liked.set(track.uri, on);
   } else return;
-  toast(on ? 'Добавлено в любимые' : 'Убрано из любимых');
+  toast(on ? say('Добавлено в любимые') : say('Убрано из любимых'));
   drawDeck();
 }
 const isLiked = (t) => (t?.local ? !!byId.get(t.id)?.liked : liked.get(t?.uri));
@@ -832,7 +842,7 @@ function enqueue(track) {
     if (source !== 'spotify' || !player?.item) return play({ uris: [track.uri] });
     command('POST', `/me/player/queue?uri=${encodeURIComponent(track.uri)}`).then(() => setTimeout(drawQueue, 800));
   }
-  toast('Добавлено в очередь');
+  toast(say('Добавлено в очередь'));
 }
 async function trackMenu(e, track, options = {}) {
   e.preventDefault();
@@ -840,18 +850,18 @@ async function trackMenu(e, track, options = {}) {
   const [artist] = track.artists || [];
   const on = options.liked ?? isLiked(track);
   menu(e, [
-    ['Добавить в плейлист…', () => menu(null, [
-      ['Новый плейлист', () => newPlaylist(track.local, track)],
+    [say('Добавить в плейлист…'), () => menu(null, [
+      [say('Новый плейлист'), () => newPlaylist(track.local, track)],
       ...lists.map((l) => [l.name, () => addTo(l, track)]),
     ])],
-    ['Добавить в очередь', () => enqueue(track)],
-    [on ? 'Убрать из любимых' : 'Добавить в любимые', async () => {
+    [say('Добавить в очередь'), () => enqueue(track)],
+    [on ? say('Убрать из любимых') : say('Добавить в любимые'), async () => {
       await setLiked(track, !on);
       if (['tracks', 'myliked'].includes(route.page)) go(route.page, route.id, true);
     }],
-    options.remove && ['Убрать из этого плейлиста', options.remove],
-    artist?.id && ['Открыть артиста', () => go(track.local ? 'myartist' : 'artist', artist.id)],
-    track.album?.id && track.album.name && ['Открыть альбом', () => go(track.local ? 'myalbum' : 'album', track.album.id)],
+    options.remove && [say('Убрать из этого плейлиста'), options.remove],
+    artist?.id && [say('Открыть артиста'), () => go(track.local ? 'myartist' : 'artist', artist.id)],
+    track.album?.id && track.album.name && [say('Открыть альбом'), () => go(track.local ? 'myalbum' : 'album', track.album.id)],
   ]);
 }
 
@@ -868,19 +878,19 @@ function picker(find, add) {
       results.replaceChildren(...(found.length || !q ? found.map((t) => {
         const button = h('button', { class: 'btn alt', onclick: async () => {
           button.disabled = true;
-          if (await add(t)) button.textContent = 'Добавлен';
+          if (await add(t)) button.textContent = say('Добавлен');
           else button.disabled = false;
-        } }, 'Добавить');
+        } }, say('Добавить'));
         return h('div', { class: 'pick' }, art(t.album?.images), h('div', { class: 'cut' }, t.name, h('div', { class: 'sub cut' }, names(t.artists))), button);
-      }) : [empty('Ничего не нашлось. Попробуй написать иначе.')]));
+      }) : [empty(say('Ничего не нашлось. Попробуй написать иначе.'))]));
     } catch (e) {
       if (mine === turn) report(e);
     }
   };
-  const input = h('input', { type: 'search', placeholder: 'Название или артист', 'aria-label': 'Найти трек для плейлиста',
+  const input = h('input', { type: 'search', placeholder: say('Название или артист'), 'aria-label': say('Найти трек для плейлиста'),
     oninput: (e) => { clearTimeout(timer); timer = setTimeout(show, 300, e.target.value.trim()); } });
   show('');
-  return block('Добавить треки', h('div', {}, h('div', { class: 'search' }, icon('search'), input), results));
+  return block(say('Добавить треки'), h('div', {}, h('div', { class: 'search' }, icon('search'), input), results));
 }
 
 const sideList = (page, id, name, image, uri) => h('button', { 'data-page': page + (id ?? ''), 'data-ctx': uri, onclick: () => go(page, id) },
@@ -888,7 +898,7 @@ const sideList = (page, id, name, image, uri) => h('button', { 'data-page': page
 const heartTile = () => h('span', { class: 'tile' }, icon('heart'));
 function drawMyLists() {
   $('#mylists').replaceChildren(
-    library.tracks.length ? sideList('myliked', undefined, 'Любимые', heartTile(), 'my:liked') : '',
+    library.tracks.length ? sideList('myliked', undefined, say('Любимые'), heartTile(), 'my:liked') : '',
     ...library.playlists.map((l) => sideList('mylist', l.id, l.name, art(l.tracks.length ? [{ url: coverUrl(l.tracks[0], 96) }] : null), `my:list:${l.id}`)));
   markPlaying();
 }
@@ -902,14 +912,14 @@ function markPlaying() {
   document.querySelectorAll('[data-ctx]').forEach((el) => {
     const on = !!uri && el.dataset.ctx === uri;
     el.classList.toggle('plays', on);
-    if (el.matches('.btn')) el.replaceChildren(icon(on && player?.is_playing ? 'pause' : 'play'), on ? (player?.is_playing ? 'Пауза' : 'Продолжить') : 'Слушать');
+    if (el.matches('.btn')) el.replaceChildren(icon(on && player?.is_playing ? 'pause' : 'play'), on ? (player?.is_playing ? say('Пауза') : say('Продолжить')) : say('Слушать'));
   });
 }
 
 // ---------- lyrics of my own files ----------
 let words = [];
 const findWords = (item) => h('button', { class: 'btn alt', onclick: () =>
-  invoke('open_link', { url: 'https://genius.com/search?q=' + encodeURIComponent(`${item.artists?.[0]?.name || ''} ${item.name}`.trim()) }).catch(report) }, 'Найти на Genius');
+  invoke('open_link', { url: 'https://genius.com/search?q=' + encodeURIComponent(`${item.artists?.[0]?.name || ''} ${item.name}`.trim()) }).catch(report) }, say('Найти на Genius'));
 let wordsFor;
 async function drawLyrics() {
   const item = player?.item;
@@ -917,11 +927,11 @@ async function drawLyrics() {
   if (box.hidden || wordsFor === item?.uri) return;
   wordsFor = item?.uri;
   words = [];
-  if (!item) return box.replaceChildren(empty('Включи трек из своих файлов.'));
-  if (!item.local) return box.replaceChildren(empty('Spotify не даёт тексты другим приложениям. Их можно посмотреть в браузере.'), h('div', { class: 'actions' }, findWords(item), outside(item)));
+  if (!item) return box.replaceChildren(empty(say('Включи трек из своих файлов.')));
+  if (!item.local) return box.replaceChildren(empty(say('Spotify не даёт тексты другим приложениям. Их можно посмотреть в браузере.')), h('div', { class: 'actions' }, findWords(item), outside(item)));
   const found = await invoke('local_lyrics', { id: item.id }).catch(() => null);
   if (wordsFor !== item.uri) return;
-  if (!found) return box.replaceChildren(empty('У этого файла нет текста. Положи рядом файл .lrc или .txt с таким же именем, и он появится здесь.'), h('div', { class: 'actions' }, findWords(item)));
+  if (!found) return box.replaceChildren(empty(say('У этого файла нет текста. Положи рядом файл .lrc или .txt с таким же именем, и он появится здесь.')), h('div', { class: 'actions' }, findWords(item)));
   const stamp = /\[(\d+):(\d+(?:[.:]\d+)?)\]/g;
   const lines = found.split(/\r?\n/).flatMap((line) => {
     const text = line.replace(stamp, '').trim();
@@ -990,7 +1000,7 @@ const albumKey = (t) => (t.album ? `${t.album.toLowerCase()}|${t.year}` : undefi
 /** Gives a local track the shape the shared player and lists expect. */
 const toItem = (t, note) => ({
   local: true, id: t.id, uri: `local:${t.id}`, name: t.title, duration_ms: t.duration_ms, note,
-  artists: [{ name: t.artist || 'Неизвестный артист', id: t.artist || undefined }],
+  artists: [{ name: t.artist || say('Неизвестный артист'), id: t.artist || undefined }],
   album: { name: t.album, id: albumKey(t), images: [{ url: coverUrl(t.id, 544) }, { url: coverUrl(t.id, 96) }] },
 });
 
@@ -1007,7 +1017,7 @@ async function playLocal(ids, index = 0, ctx = null) {
 async function playMix() {
   const [mix] = await invoke('local_feed').catch(() => []);
   if (mix) return playLocal(mix.items.map((i) => i.id));
-  toast('Сначала добавь папку с музыкой');
+  toast(say('Сначала добавь папку с музыкой'));
 }
 
 /** Builds rows in portions as they scroll into view, so huge libraries stay light. */
@@ -1052,7 +1062,7 @@ async function addFolder() {
     drawSide();
     go(LOCAL_PAGES.includes(route.page) || route.page === 'settings' ? route.page : 'mymusic', route.id, true);
     await scan();
-    if (!library.tracks.length) toast('В этой папке нет музыки, которую Krabplay умеет играть');
+    if (!library.tracks.length) toast(say('В этой папке нет музыки, которую Krabplay умеет играть'));
   } catch (e) {
     report(e);
   }
@@ -1063,13 +1073,13 @@ async function removeFolder(path) {
     await loadLibrary();
     drawSide();
     go(route.page, route.id, true);
-    toast('Папка убрана из Krabplay. Сами файлы на месте');
+    toast(say('Папка убрана из Krabplay. Сами файлы на месте'));
   } catch (e) {
     report(e);
   }
 }
 const foldersList = () => h('div', { class: 'folders' }, library.roots.map((path) => h('div', {}, h('span', { class: 'cut' }, path),
-  h('button', { class: 'quiet', onclick: () => removeFolder(path) }, 'Убрать'))));
+  h('button', { class: 'quiet', onclick: () => removeFolder(path) }, say('Убрать')))));
 /** Tracks whose words match every word of the query. */
 function findMine(q) {
   const wanted = q.toLowerCase().split(/\s+/).filter(Boolean);
@@ -1080,9 +1090,9 @@ function findMine(q) {
 }
 const noMusic = () => [
   empty(library.roots.length
-    ? 'В добавленных папках пока нет музыки. Подходят mp3, flac, ogg, wav, m4a, aac и aiff.'
-    : 'Выбери папку с музыкой. Krabplay только читает файлы и ничего в них не меняет.'),
-  h('button', { class: 'btn', onclick: addFolder }, 'Добавить папку'),
+    ? say('В добавленных папках пока нет музыки. Подходят mp3, flac, ogg, wav, m4a, aac и aiff.')
+    : say('Выбери папку с музыкой. Krabplay только читает файлы и ничего в них не меняет.')),
+  h('button', { class: 'btn', onclick: addFolder }, say('Добавить папку')),
 ];
 
 /** Groups the library into albums. Tracks without an album are left out. */
@@ -1097,54 +1107,54 @@ function albumsOf(tracks) {
   return [...map.values()].map((a) => {
     const artists = new Set(a.tracks.map((t) => t.artist));
     a.tracks.sort((x, y) => x.track_no - y.track_no);
-    return { ...a, artist: artists.size === 1 ? [...artists][0] : 'Разные артисты', images: [{ url: coverUrl(a.tracks[0].id, 544) }] };
+    return { ...a, artist: artists.size === 1 ? [...artists][0] : say('Разные артисты'), images: [{ url: coverUrl(a.tracks[0].id, 544) }] };
   }).sort((a, b) => a.name.localeCompare(b.name));
 }
 
 Object.assign(pages, {
   async feed() {
-    if (!library.tracks.length) return [h('h1', {}, 'Для тебя'), ...noMusic()];
+    if (!library.tracks.length) return [h('h1', {}, say('Для тебя')), ...noMusic()];
     const [mix, ...rest] = (await invoke('local_feed')).map((s) => ({
-      title: s.title, items: s.items.filter((i) => byId.has(i.id)).map((i) => toItem(byId.get(i.id), i.reason)),
+      title: translate(s.title), items: s.items.filter((i) => byId.has(i.id)).map((i) => toItem(byId.get(i.id), translate(i.reason))),
     }));
-    if (!mix) return [h('h1', {}, 'Для тебя'), empty('Файлы нашлись, но прочитать их не получилось.')];
+    if (!mix) return [h('h1', {}, say('Для тебя')), empty(say('Файлы нашлись, но прочитать их не получилось.'))];
     const start = (items, index) => playLocal(items.map((t) => t.id), index);
     return [
-      band(mix.title, 'Подобрано по тому, что ты дослушиваешь и что пропускаешь', mix.items[0].album.images, playButton(() => start(mix.items, 0))),
-      columns('Почему здесь'), localList(mix.items),
+      band(mix.title, say('Подобрано по тому, что ты дослушиваешь и что пропускаешь'), mix.items[0].album.images, playButton(() => start(mix.items, 0))),
+      columns(say('Почему здесь')), localList(mix.items),
       ...rest.map((s) => shelf(s.title, s.items.map((t, i) =>
         card({ name: t.name, images: t.album.images }, `${names(t.artists)}. ${t.note}`, () => start(s.items, i))))),
     ];
   },
   async mymusic(q = '') {
-    if (!library.roots.length) return [h('h1', {}, 'Вся музыка'), ...noMusic()];
+    if (!library.roots.length) return [h('h1', {}, say('Вся музыка')), ...noMusic()];
     const found = findMine(q);
     return [
-      h('div', { class: 'pagehead' }, h('h1', {}, q || 'Вся музыка'),
-        h('button', { class: 'btn', onclick: addFolder }, 'Добавить папку'),
-        h('button', { class: 'btn alt', onclick: scan }, 'Обновить')),
+      h('div', { class: 'pagehead' }, h('h1', {}, q || say('Вся музыка')),
+        h('button', { class: 'btn', onclick: addFolder }, say('Добавить папку')),
+        h('button', { class: 'btn alt', onclick: scan }, say('Обновить'))),
       !q && foldersList(),
       ...(found.length ? [columns(), localList(found.map((t) => toItem(t)))]
-        : [empty(q ? 'Ничего не нашлось. Попробуй написать иначе.' : 'Музыки пока нет.')]),
+        : [empty(q ? say('Ничего не нашлось. Попробуй написать иначе.') : say('Музыки пока нет.'))]),
     ];
   },
   async myliked() {
     const items = library.tracks.filter((t) => t.liked).map((t) => toItem(t));
-    if (!items.length) return [h('h1', {}, 'Любимые'), empty('Нажми на сердечко внизу, когда играет твой файл, и он появится здесь.')];
-    return [band('Любимые', songs(items.length), items[0].album.images, playButton(() => playLocal(items.map((t) => t.id), 0, 'my:liked'), 'my:liked')), columns(), localList(items, 'my:liked')];
+    if (!items.length) return [h('h1', {}, say('Любимые')), empty(say('Нажми на сердечко внизу, когда играет твой файл, и он появится здесь.'))];
+    return [band(say('Любимые'), songs(items.length), items[0].album.images, playButton(() => playLocal(items.map((t) => t.id), 0, 'my:liked'), 'my:liked')), columns(), localList(items, 'my:liked')];
   },
   async myartist(name) {
     const tracks = library.tracks.filter((t) => t.artist === name);
-    if (!tracks.length) return [empty('Этого артиста больше нет в твоих папках.')];
+    if (!tracks.length) return [empty(say('Этого артиста больше нет в твоих папках.'))];
     const items = tracks.map((t) => toItem(t));
     const albums = albumsOf(tracks);
     const ctx = `my:artist:${name}`;
     return [band(name, songs(items.length), items[0].album.images, playButton(() => playLocal(items.map((t) => t.id), 0, ctx), ctx)),
-      columns(), localList(items, ctx), albums.length && shelf('Альбомы', albums.map((a) => card(a, a.year || '', () => go('myalbum', a.id))))];
+      columns(), localList(items, ctx), albums.length && shelf(say('Альбомы'), albums.map((a) => card(a, a.year || '', () => go('myalbum', a.id))))];
   },
   async mylist(id) {
     const list = library.playlists.find((l) => l.id === id);
-    if (!list) return [empty('Этого плейлиста больше нет.')];
+    if (!list) return [empty(say('Этого плейлиста больше нет.'))];
     const items = list.tracks.filter((t) => byId.has(t)).map((t) => toItem(byId.get(t)));
     const ctx = `my:list:${id}`;
     const again = async () => {
@@ -1154,17 +1164,17 @@ Object.assign(pages, {
     };
     const edit = (command, args) => invoke(command, args).then(again).catch(report);
     return [
-      band(list.name, items.length ? songs(items.length) : 'Пока пусто. Выбери треки ниже', items[0]?.album.images,
+      band(list.name, items.length ? songs(items.length) : say('Пока пусто. Выбери треки ниже'), items[0]?.album.images,
         items.length > 0 && playButton(() => playLocal(items.map((t) => t.id), 0, ctx), ctx),
         h('button', { class: 'btn alt', onclick: async () => {
-          const name = await ask('Название плейлиста', { value: list.name, ok: 'Сохранить' });
+          const name = await ask(say('Название плейлиста'), { value: list.name, ok: say('Сохранить') });
           if (name) edit('local_playlist_rename', { id, name });
-        } }, 'Переименовать'),
+        } }, say('Переименовать')),
         h('button', { class: 'btn alt', onclick: async () => {
-          if (!(await ask(`Удалить «${list.name}»?`, { text: 'Плейлист не восстановить. Сами файлы останутся на месте.', ok: 'Удалить' }))) return;
+          if (!(await ask(say`Удалить «${list.name}»?`, { text: say('Плейлист не восстановить. Сами файлы останутся на месте.'), ok: say('Удалить') }))) return;
           await edit('local_playlist_delete', { id });
           go('mymusic');
-        } }, 'Удалить')),
+        } }, say('Удалить'))),
       items.length > 0 && columns(),
       localList(items, ctx, (t) => ({ remove: () => edit('local_playlist_remove', { id, track: t.id }) })),
       library.tracks.length ? picker(async (q) => findMine(q).filter((t) => !library.playlists.find((l) => l.id === id)?.tracks.includes(t.id)).slice(0, q ? 20 : 6).map((t) => toItem(t)),
@@ -1185,14 +1195,14 @@ Object.assign(pages, {
   },
   async myalbums() {
     const albums = albumsOf(library.tracks);
-    if (!library.tracks.length) return [h('h1', {}, 'Альбомы'), ...noMusic()];
-    return [h('h1', {}, 'Альбомы'), albums.length
+    if (!library.tracks.length) return [h('h1', {}, say('Альбомы')), ...noMusic()];
+    return [h('h1', {}, say('Альбомы')), albums.length
       ? h('div', { class: 'grid', style: 'margin-top:24px' }, albums.map((a) => card(a, a.artist, () => go('myalbum', a.id))))
-      : empty('В тегах твоих файлов не указаны альбомы.')];
+      : empty(say('В тегах твоих файлов не указаны альбомы.'))];
   },
   async myalbum(id) {
     const album = albumsOf(library.tracks).find((a) => a.id === id);
-    if (!album) return [empty('Этого альбома больше нет в твоих папках.')];
+    if (!album) return [empty(say('Этого альбома больше нет в твоих папках.'))];
     const items = album.tracks.map((t) => toItem(t));
     const top = header(album, [album.artist, album.year || ''].filter(Boolean).join(', '), false);
     top.querySelector('.actions').append(playButton(() => playLocal(items.map((t) => t.id), 0, `my:album:${id}`), `my:album:${id}`));
@@ -1204,7 +1214,7 @@ function likeButton() {
   const track = player?.item;
   if (!track || (!track.local && track.type === 'episode')) return '';
   const on = !!isLiked(track);
-  return ic('heart', on ? 'Убрать из любимых' : 'Добавить в любимые', () => setLiked(track, !on), on ? 'liked' : '', String(on));
+  return ic('heart', on ? say('Убрать из любимых') : say('Добавить в любимые'), () => setLiked(track, !on), on ? 'liked' : '', String(on));
 }
 
 function onLocalState(s) {
@@ -1238,7 +1248,7 @@ function drawTop() {
   $('#back').disabled = at <= 0;
   $('#forward').disabled = at >= trail.length - 1;
   const box = $('#find');
-  box.placeholder = searchesLocal() ? 'Поиск в моих файлах' : 'Поиск в Spotify';
+  box.placeholder = searchesLocal() ? say('Поиск в моих файлах') : say('Поиск в Spotify');
   if (document.activeElement !== box) box.value = ['search', 'mymusic'].includes(route.page) ? route.id || '' : '';
 }
 const searchesLocal = () => !signedIn || LOCAL_PAGES.includes(route.page);
@@ -1265,7 +1275,7 @@ async function go(page, id, still = false, moved = false) {
   const view = $('#view');
   markPage();
   view.classList.remove('enter');
-  if (!still) view.replaceChildren(empty('Загружаю…'));
+  if (!still) view.replaceChildren(empty(say('Загружаю…')));
   try {
     const parts = await pages[page](id);
     if (mine !== route) return;
@@ -1278,9 +1288,9 @@ async function go(page, id, still = false, moved = false) {
     if (mine !== route) return;
     if (e?.status === 401) {
       signedIn = false;
-      return showLogin('Вход устарел. Войди ещё раз');
+      return showLogin(say('Вход устарел. Войди ещё раз'));
     }
-    view.replaceChildren(empty(explain(e)), h('button', { class: 'btn', onclick: () => go(page, id) }, 'Попробовать снова'));
+    view.replaceChildren(empty(explain(e)), h('button', { class: 'btn', onclick: () => go(page, id) }, say('Попробовать снова')));
   }
 }
 
@@ -1290,7 +1300,7 @@ async function drawPlaylists() {
     me = profile;
     myLists = lists.items.filter(Boolean);
     $('#playlists').replaceChildren(
-      sideList('tracks', undefined, 'Любимые треки', heartTile()),
+      sideList('tracks', undefined, say('Любимые треки'), heartTile()),
       ...myLists.map((p) => sideList('playlist', p.id, p.name, art(p.images), p.uri)));
     markPage();
     markPlaying();
@@ -1311,14 +1321,14 @@ async function showLogin(error = '') {
   running = false;
   clearTimeout(pollTimer);
   const info = await invoke('account');
-  const input = h('input', { type: 'text', id: 'cid', placeholder: '32 символа', value: info.client_id || '', autocomplete: 'off', spellcheck: 'false' });
+  const input = h('input', { type: 'text', id: 'cid', placeholder: say('32 символа'), value: info.client_id || '', autocomplete: 'off', spellcheck: 'false' });
   const err = h('p', { class: 'err', role: 'alert' }, error);
-  const button = h('button', { class: 'btn', type: 'submit' }, 'Войти');
+  const button = h('button', { class: 'btn', type: 'submit' }, say('Войти'));
   const form = h('form', { onsubmit: async (e) => {
     e.preventDefault();
     button.disabled = true;
     err.textContent = '';
-    button.textContent = 'Жду браузер';
+    button.textContent = say('Жду браузер');
     $('#login').classList.add('waiting');
     try {
       await invoke('login', { id: input.value });
@@ -1330,30 +1340,30 @@ async function showLogin(error = '') {
       err.textContent = explain(x);
     } finally {
       button.disabled = false;
-      button.textContent = 'Войти';
+      button.textContent = say('Войти');
       $('#login').classList.remove('waiting');
     }
   } }, h('label', { for: 'cid' }, 'Client ID'), h('div', { class: 'entry' }, h('div', { class: 'search' }, input), button), err,
-    h('button', { class: 'link', type: 'button', onclick: () => enter(signedIn ? 'home' : 'feed') }, signedIn ? 'Вернуться без входа' : 'Слушать свои файлы без Spotify'));
+    h('button', { class: 'link', type: 'button', onclick: () => enter(signedIn ? 'home' : 'feed') }, signedIn ? say('Вернуться без входа') : say('Слушать свои файлы без Spotify')));
   const copy = h('button', { class: 'link', onclick: async () => {
     try {
       await navigator.clipboard.writeText(info.redirect);
-      copy.textContent = 'Скопировано';
-      setTimeout(() => { copy.textContent = 'Скопировать'; }, 2000);
+      copy.textContent = say('Скопировано');
+      setTimeout(() => { copy.textContent = say('Скопировать'); }, 2000);
     } catch {
-      toast('Не получилось скопировать. Выдели адрес и нажми Ctrl+C');
+      toast(say('Не получилось скопировать. Выдели адрес и нажми Ctrl+C'));
     }
-  } }, 'Скопировать');
+  } }, say('Скопировать'));
   const brand = $('#side .brand').cloneNode(true);
   const record = h('div', { class: 'record', 'aria-hidden': 'true' });
   record.innerHTML = RECORD;
   $('#login').replaceChildren(h('div', { class: 'cover' }, brand, h('div', { class: 'body' },
-    h('h1', {}, 'Подключи свой Spotify'),
-    h('p', { class: 'sub' }, 'Нужен Premium. Настроить надо один раз, дальше Krabplay откроется сразу. Пароль вводится только на сайте Spotify.'),
+    h('h1', {}, say('Подключи свой Spotify')),
+    h('p', { class: 'sub' }, say('Нужен Premium. Настроить надо один раз, дальше Krabplay откроется сразу. Пароль вводится только на сайте Spotify.')),
     h('ol', {},
-      h('li', {}, h('span', {}, 'Создай приложение и отметь Web API'), h('button', { class: 'link', onclick: () => invoke('open_link', { url: 'https://developer.spotify.com/dashboard' }).catch(report) }, 'Открыть панель')),
-      h('li', {}, h('span', {}, 'Вставь туда этот Redirect URI', h('code', {}, info.redirect)), copy),
-      h('li', {}, h('span', {}, 'Вставь сюда Client ID, а Client Secret не нужен'))),
+      h('li', {}, h('span', {}, say('Создай приложение и отметь Web API')), h('button', { class: 'link', onclick: () => invoke('open_link', { url: 'https://developer.spotify.com/dashboard' }).catch(report) }, say('Открыть панель'))),
+      h('li', {}, h('span', {}, say('Вставь туда этот Redirect URI'), h('code', {}, info.redirect)), copy),
+      h('li', {}, h('span', {}, say('Вставь сюда Client ID, а Client Secret не нужен')))),
     form)), record);
   $('#app').hidden = true;
   $('#login').hidden = false;
@@ -1382,9 +1392,9 @@ function enter(page) {
   schedule(0);
 }
 
-$('#nav').append(...[['home', 'Главная', 'home'], ['albums', 'Мои альбомы', 'albums']].map(([page, label, pic]) =>
+$('#nav').append(...[['home', say('Главная'), 'home'], ['albums', say('Мои альбомы'), 'albums']].map(([page, label, pic]) =>
   h('button', { 'data-page': page, onclick: () => go(page) }, icon(pic), label)));
-$('#local-nav').append(...[['feed', 'Для тебя', 'feed'], ['mymusic', 'Вся музыка', 'tracks'], ['myalbums', 'Альбомы', 'albums']].map(([page, label, pic]) =>
+$('#local-nav').append(...[['feed', say('Для тебя'), 'feed'], ['mymusic', say('Вся музыка'), 'tracks'], ['myalbums', say('Альбомы'), 'albums']].map(([page, label, pic]) =>
   h('button', { 'data-page': page, onclick: () => go(page) }, icon(pic), label)));
 $('#new-list').append(icon('plus'));
 $('#new-list').onclick = () => newPlaylist(false);
@@ -1394,9 +1404,9 @@ $('#add-music').onclick = addFolder;
 $('#tab-next').onclick = () => showTab('next');
 $('#tab-words').onclick = () => showTab('words');
 $('#me').onclick = (e) => menu(e, [
-  signedIn && ['Профиль', () => go('profile')],
-  ['Настройки', () => go('settings')],
-  signedIn ? ['Выйти из Spotify', logout] : ['Подключить Spotify', () => showLogin()],
+  signedIn && [say('Профиль'), () => go('profile')],
+  [say('Настройки'), () => go('settings')],
+  signedIn ? [say('Выйти из Spotify'), logout] : [say('Подключить Spotify'), () => showLogin()],
 ]);
 applySettings();
 $('#back').append(icon('back'));
@@ -1414,9 +1424,9 @@ $('#find').addEventListener('input', (e) => {
   }, 300);
 });
 $('#connect').onclick = () => showLogin();
-$('#sound button').onclick = () => showLogin('Войди ещё раз: нужно новое разрешение на звук');
+$('#sound button').onclick = () => showLogin(say('Войди ещё раз: нужно новое разрешение на звук'));
 async function logout() {
-  if (!(await ask('Выйти из Spotify?', { text: 'Твои файлы и плейлисты из них останутся.', ok: 'Выйти' }))) return;
+  if (!(await ask(say('Выйти из Spotify?'), { text: say('Твои файлы и плейлисты из них останутся.'), ok: say('Выйти') }))) return;
   try {
     await invoke('logout');
     signedIn = false;
@@ -1456,8 +1466,8 @@ setInterval(() => {
 }, 500);
 
 await listen('local-state', (e) => onLocalState(e.payload));
-await listen('local-error', (e) => toast(e.payload));
-await listen('local-scan', ({ payload: { done, total } }) => { $('#scan').textContent = total ? `Читаю музыку: ${done} из ${total}` : ''; });
+await listen('local-error', (e) => toast(translate(e.payload)));
+await listen('local-scan', ({ payload: { done, total } }) => { $('#scan').textContent = total ? say`Читаю музыку: ${done} из ${total}` : ''; });
 signedIn = (await invoke('account')).signed_in;
 await loadLibrary().catch(report);
 await local('volume', Number(localStorage.getItem('volume') ?? 70) / 100);

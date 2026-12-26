@@ -152,9 +152,9 @@ async fn wait_for_code(listener: TcpListener, state: &str) -> Result<String, Fai
         };
         let result = parse_callback(&String::from_utf8_lossy(&buf[..n]), state);
         let (status, text) = match &result {
-            Callback::Code(_) => ("200 OK", "Готово! Возвращайся в Krabplay, эту вкладку можно закрыть."),
-            Callback::Denied(_) => ("200 OK", "Вход отменён. Эту вкладку можно закрыть."),
-            Callback::Ignore => ("404 Not Found", "Здесь ничего нет."),
+            Callback::Code(_) => ("200 OK", "Готово! Возвращайся в Krabplay, эту вкладку можно закрыть.<p>Done! Go back to Krabplay, you can close this tab."),
+            Callback::Denied(_) => ("200 OK", "Вход отменён. Эту вкладку можно закрыть.<p>Sign-in cancelled. You can close this tab."),
+            Callback::Ignore => ("404 Not Found", "Здесь ничего нет.<p>There is nothing here."),
         };
         let page = format!(
             "<!doctype html><meta charset=utf-8><title>Krabplay</title>\

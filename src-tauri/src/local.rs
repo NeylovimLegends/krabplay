@@ -89,7 +89,7 @@ pub async fn local_feed(local: State<'_, Local>) -> Res<Vec<Section>> {
 /// Opens the system folder picker. Returns false when it was cancelled.
 #[tauri::command]
 pub async fn local_add_folder(local: State<'_, Local>) -> Res<bool> {
-    let Some(folder) = rfd::AsyncFileDialog::new().set_title("Папка с музыкой").pick_folder().await else {
+    let Some(folder) = rfd::AsyncFileDialog::new().pick_folder().await else {
         return Ok(false);
     };
     library::add_root(&local.db(), &folder.path().to_string_lossy())?;

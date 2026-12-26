@@ -1,3 +1,6 @@
+import { lang } from './i18n.js';
+
+const pick = (ru, en) => (lang === 'en' ? en : ru);
 // Invented data for viewing the interface in a plain browser, without Spotify.
 // Simple generated covers: a flat ground with a few shapes.
 const cover = (i) => {
@@ -12,18 +15,18 @@ const cover = (i) => {
   ][i % 6];
   return [{ url: 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300"><path d="M0 0h300v300H0z" fill="${a}"/>${shapes}</svg>`) }];
 };
-const artists = ['Северный цех', 'Анна Гайка', 'Третья смена', 'Медный дождь'].map((name, i) => ({ id: `r${i}`, uri: `demo:artist:${i}`, name, images: cover(i + 2) }));
-const albums = ['Окалина', 'Тёплый металл', 'Ночной конвейер', 'Патина', 'Искры над рекой с очень длинным названием', 'Сварка'].map((name, i) => ({
+const artists = pick(['Северный цех', 'Анна Гайка', 'Третья смена', 'Медный дождь'], ['North Workshop', 'Anna Bolt', 'Third Shift', 'Copper Rain']).map((name, i) => ({ id: `r${i}`, uri: `demo:artist:${i}`, name, images: cover(i + 2) }));
+const albums = pick(['Окалина', 'Тёплый металл', 'Ночной конвейер', 'Патина', 'Искры над рекой с очень длинным названием', 'Сварка'], ['Mill Scale', 'Warm Metal', 'Night Conveyor', 'Patina', 'Sparks Over a River With a Very Long Name', 'Welding']).map((name, i) => ({
   id: `a${i}`, uri: `demo:album:${i}`, name, artists: [artists[i % 4]], images: cover(i), release_date: `${2019 + i}-01-01`,
 }));
-const tracks = ['Первый болт', 'Гудок в шесть утра', 'Рыжая вода', 'Пружина', 'Дальний ангар', 'Тихий ход', 'Магнит', 'Последний трамвай', 'Стружка'].map((name, i) => ({
+const tracks = pick(['Первый болт', 'Гудок в шесть утра', 'Рыжая вода', 'Пружина', 'Дальний ангар', 'Тихий ход', 'Магнит', 'Последний трамвай', 'Стружка'], ['First Bolt', 'Whistle at Six', 'Red Water', 'Spring', 'Far Hangar', 'Slow Gear', 'Magnet', 'Last Tram', 'Shavings']).map((name, i) => ({
   id: `t${i}`, uri: `demo:track:${i}`, name, artists: [artists[i % 4]], album: albums[i % 6], duration_ms: 95000 + ((i * 137) % 300) * 1000,
 }));
-const playlists = ['В дорогу', 'Под работу', 'Вечер'].map((name, i) => ({ id: `p${i}`, uri: `demo:playlist:${i}`, name, images: cover(i + 3), owner: { id: 'demo', display_name: 'Демо' } }));
+const playlists = pick(['В дорогу', 'Под работу', 'Вечер'], ['For the Road', 'While Working', 'Evening']).map((name, i) => ({ id: `p${i}`, uri: `demo:playlist:${i}`, name, images: cover(i + 3), owner: { id: 'demo', display_name: pick('Демо', 'Demo') } }));
 const page = (items) => ({ items, next: null });
 const state = {
   item: tracks[2], progress_ms: 61000, is_playing: true, shuffle_state: false, repeat_state: 'off',
-  device: { id: 'd0', name: 'Демо-компьютер', volume_percent: 60, supports_volume: true },
+  device: { id: 'd0', name: pick('Демо-компьютер', 'Demo computer'), volume_percent: 60, supports_volume: true },
 };
 let since = Date.now();
 let signedIn = !location.hash.includes('login');
@@ -36,7 +39,7 @@ function api(method, path, body) {
   since = Date.now();
   if (p.startsWith('/me/library') && method !== 'GET') return null;
   if (method !== 'GET' && p.includes('/playlists')) {
-    if (p === '/me/playlists') { const made = { id: `n${playlists.length}`, uri: `demo:playlist:n${playlists.length}`, name: body.name, images: [], owner: { id: 'demo', display_name: 'Демо' }, own: [] }; playlists.push(made); return made; }
+    if (p === '/me/playlists') { const made = { id: `n${playlists.length}`, uri: `demo:playlist:n${playlists.length}`, name: body.name, images: [], owner: { id: 'demo', display_name: pick('Демо', 'Demo') }, own: [] }; playlists.push(made); return made; }
     const list = playlists.find((x) => x.id === p.split('/')[2]);
     list.own ??= [...tracks];
     if (method === 'PUT') list.name = body.name;
@@ -62,7 +65,7 @@ function api(method, path, body) {
     return null;
   }
   const id = p.split('/')[2];
-  if (p === '/me') return { id: 'demo', display_name: 'Демо', images: [] };
+  if (p === '/me') return { id: 'demo', display_name: pick('Демо', 'Demo'), images: [] };
   if (p === '/me/library/contains') return [false];
   if (p === '/me/player') return structuredClone(state);
   if (p === '/me/player/queue') return { queue: tracks.slice(tracks.findIndex((t) => t.uri === state.item.uri) + 1) };
@@ -88,12 +91,12 @@ const heard = {};
 export const listen = async (name, fn) => { heard[name] = fn; };
 const emit = (name, payload) => heard[name]?.({ payload });
 export const coverUrl = (id) => cover(id)[0].url;
-let myRoots = location.hash.includes('empty') || location.hash.includes('login') ? [] : ['D:\\Музыка'];
+let myRoots = location.hash.includes('empty') || location.hash.includes('login') ? [] : [pick('D:\\Музыка', 'D:\\Music')];
 const myTracks = Array.from({ length: 240 }, (_, i) => ({
   id: i + 1, title: tracks[i % 9].name + (i < 9 ? '' : ` ${Math.floor(i / 9) + 1}`), artist: artists[i % 4].name, album: albums[i % 6].name,
-  genre: ['Рок', 'Джаз', 'Эмбиент'][i % 3], year: 2019 + (i % 6), track_no: i, duration_ms: tracks[i % 9].duration_ms, liked: i % 11 === 0, added: 0,
+  genre: pick(['Рок', 'Джаз', 'Эмбиент'], ['Rock', 'Jazz', 'Ambient'])[i % 3], year: 2019 + (i % 6), track_no: i, duration_ms: tracks[i % 9].duration_ms, liked: i % 11 === 0, added: 0,
 }));
-let myLists = [{ id: 1, name: 'Гараж', tracks: [3, 5, 8] }];
+let myLists = [{ id: 1, name: pick('Гараж', 'Garage'), tracks: [3, 5, 8] }];
 let lastId = 1;
 const mine = { queue: [], index: 0, playing: false, position: 0, shuffle: false, repeat: 'off', volume: 0.7 };
 const tell = () => emit('local-state', {
@@ -118,7 +121,7 @@ function localDemo(name, args) {
     return;
   }
   if (name === 'local_lyrics') return args.id % 2 ? '[00:00.00]Первая строка для проверки\n[00:02.00]Вторая строка для проверки\n[00:04.00]Третья строка для проверки' : null;
-  if (name === 'local_add_folder') { myRoots = ['D:\\Музыка']; return true; }
+  if (name === 'local_add_folder') { myRoots = [pick('D:\\Музыка', 'D:\\Music')]; return true; }
   if (name === 'local_remove_folder') { myRoots = myRoots.filter((r) => r !== args.path); return; }
   if (name === 'local_play') { Object.assign(mine, { queue: args.ids, index: args.index, playing: true, position: 0 }); return tell(); }
   if (name === 'local_control') {

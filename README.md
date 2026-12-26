@@ -1,49 +1,53 @@
 # Krabplay
 
-Музыкальный плеер для Windows на Rust. Твои файлы и Spotify в одном окне.
+[Русский](README.ru.md)
 
-![Плейлист в Krabplay, демо-данные](docs/screenshot.png)
+A music player for Windows, written in Rust. Your own files and Spotify in one window.
 
-Проект не связан со Spotify AB и не одобрен ею.
+![A playlist in Krabplay, demo data](docs/screenshot.png)
 
-## Что умеет
+Not affiliated with or endorsed by Spotify AB.
 
-**Мои файлы**, вход не нужен:
+## Features
 
-- mp3, flac, ogg, wav, m4a, aac и aiff из выбранных папок; файлы только читаются
-- свои плейлисты, любимые, альбомы, артисты и поиск
-- подборка «Для тебя» по тому, что ты дослушиваешь и пропускаешь; история хранится только на компьютере
-- продолжение похожими треками, когда очередь закончилась (можно выключить)
-- текст песни из файла `.lrc` или `.txt` рядом с треком либо из тега
+**My files**, no account needed:
 
-**Spotify**, нужен Premium:
+- mp3, flac, ogg, wav, m4a, aac and aiff from the folders you choose; files are only read
+- your own playlists, favorites, albums, artists and search
+- a "For you" mix based on what you finish and what you skip; the history stays on your computer
+- carries on with similar tracks when the queue ends (can be turned off)
+- lyrics from a `.lrc` or `.txt` file next to the track, or from its tag
 
-- музыка играет прямо в окне через официальный Web Playback SDK
-- создание и правка плейлистов, любимые треки, альбомы, артисты, поиск, очередь
-- топ за месяц, полгода и год
+**Spotify**, Premium required:
 
-## Установка
+- plays right in the window through the official Web Playback SDK
+- create and edit playlists, liked songs, albums, artists, search, queue
+- your top music of the month, half a year and year
 
-1. Скачай `krabplay.exe` на странице [последнего релиза](https://github.com/NeylovimLegends/krabplay/releases/latest).
-2. Запусти. Установка не нужна, файл можно держать в любой папке.
+The interface is in English and Russian.
 
-У программы нет платной цифровой подписи, поэтому Windows может показать предупреждение о неизвестном издателе. Контрольная сумма файла указана в релизе, а программу можно собрать из кода самостоятельно.
+## Install
 
-Нужны 64-битная Windows 10 или 11 и [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/). Обычно он уже установлен.
+1. Download `krabplay.exe` from the [latest release](https://github.com/NeylovimLegends/krabplay/releases/latest).
+2. Run it. There is no installer, and the file can stay in any folder.
 
-## Подключение Spotify
+The program has no paid code signature, so Windows may warn about an unknown publisher. The release lists the file's checksum, and you can also build the program yourself.
 
-Spotify требует, чтобы у каждого было своё приложение разработчика:
+You need 64-bit Windows 10 or 11 and [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/), which is usually installed already.
 
-1. Создай приложение в [панели разработчика](https://developer.spotify.com/dashboard) и отметь Web API.
-2. Добавь Redirect URI `http://127.0.0.1:8898/callback`.
-3. Вставь Client ID в Krabplay. Client Secret не нужен, никому его не давай.
+## Connect Spotify
 
-Пароль вводится только на сайте Spotify. Токен входа лежит в диспетчере учётных данных Windows.
+Spotify requires everyone to have their own developer app:
 
-## Сборка
+1. Create an app in the [dashboard](https://developer.spotify.com/dashboard) and tick Web API.
+2. Add the Redirect URI `http://127.0.0.1:8898/callback`.
+3. Paste the Client ID into Krabplay. The Client Secret is not needed, never share it.
 
-Нужны [Rust](https://rustup.rs), Visual Studio Build Tools с C++ и WebView2 (в Windows 11 уже есть).
+You enter your password only on the Spotify website. The sign-in token is kept in Windows Credential Manager.
+
+## Build
+
+You need [Rust](https://rustup.rs), Visual Studio Build Tools with C++, and WebView2.
 
 ```
 cd src-tauri
@@ -51,22 +55,25 @@ cargo test
 cargo run --release
 ```
 
-Интерфейс можно открыть и без программы: запусти любой локальный веб-сервер в папке `ui`, включатся демо-данные.
+The interface also opens without the program: run any local web server in the `ui` folder to see it with demo data.
 
-Переменная `KRABPLAY_DATA_DIR` задаёт другую папку для библиотеки.
+Set `KRABPLAY_DATA_DIR` to keep the library in another folder.
 
-## Устройство
+## Code
 
-| Файл | Что делает |
+| File | What it does |
 |---|---|
-| `src-tauri/src/spotify.rs` | вход (PKCE) и запросы к Spotify |
-| `src-tauri/src/library.rs` | папки, теги, обложки, плейлисты, SQLite |
-| `src-tauri/src/player.rs` | воспроизведение своих файлов и очередь |
-| `src-tauri/src/recommend.rs` | подборка «Для тебя» |
-| `ui/` | интерфейс без фреймворков |
+| `src-tauri/src/spotify.rs` | sign-in (PKCE) and Spotify requests |
+| `src-tauri/src/library.rs` | folders, tags, covers, playlists, SQLite |
+| `src-tauri/src/player.rs` | playback of your files and the queue |
+| `src-tauri/src/recommend.rs` | the "For you" mix |
+| `ui/` | the interface, no frameworks |
+| `ui/en.js` | English texts |
 
-## Лицензия
+To add a language, copy `ui/en.js`, translate it and connect it in `ui/i18n.js`.
 
-Код: [MIT](LICENSE). Шрифты Golos Text и Sofia Sans Extra Condensed: SIL OFL 1.1, тексты лежат в `ui/fonts`.
+## License
 
-Web Playback SDK Spotify разрешён только для некоммерческих проектов, если нет письменного согласия Spotify.
+Code: [MIT](LICENSE). The Golos Text and Sofia Sans Extra Condensed fonts: SIL OFL 1.1, see `ui/fonts`.
+
+Spotify allows its Web Playback SDK only in non-commercial projects unless it has agreed otherwise in writing.
